@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatBytes, initialPad, prefixLines } from "./types";
-import { mapRange } from "./language";
+import { mapRange } from "./editor/language";
 
 describe("editor source mapping", () => {
   it("maps UTF-16 columns without changing their units", () => {

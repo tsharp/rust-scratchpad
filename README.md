@@ -42,8 +42,29 @@ Edits also autosave locally; closing flushes pending edits and stops running cod
 Stop terminates the query/build process group, including child processes.
 Output is streamed, with a 4 MiB limit per stream and a bounded rendered history.
 
+## Workbench
+
+Queries open in tabs; edit the active tab's title to rename it. Filter saved
+queries with **Ctrl+P / Cmd+P**, create one with **Ctrl+N / Cmd+N**, and toggle the
+query list with **Ctrl+B / Cmd+B**. Drag the divider between code and results,
+or focus it and use the arrow keys, to resize them.
+
+**Crates** and **Cache** open on-demand tool panels. They do not reserve space
+when closed. On smaller windows, tools overlay the editor instead of squeezing
+it. Query output is retained for the ten most recently viewed pads during the
+session, capped at 1,048,576 UTF-16 code units and 1,500 stream segments per pad.
+
+**Output** always shows the process text, including compiler messages. When a
+successful query's complete stdout is JSON-shaped, **Results** offers a table
+with expandable nested values. Pretty Debug's trailing commas are accepted,
+so numeric vectors work directly. For objects, use Statements mode and
+`println!("{}", serde_json::json!({ "answer": 42 }));` after adding `serde_json`.
+Arbitrary Rust Debug output remains text; this is not Rust
+reflection. Tables show at most 200 rows, 20 columns, 2,000 values and six nested
+levels; Output remains available. Truncated output is not parsed as data.
+
 Pads, titles, modes, dependency declarations, and cache settings survive restarts.
-Compiler output is shown in Results. The Problems pane and editor squiggles come
+Compiler output is shown in Output. The Problems pane and editor squiggles come
 from rust-analyzer, with generated wrapper line numbers mapped back to your code.
 The first completion can take time while the language server indexes Rust.
 Auto-import completion is disabled because imports into generated wrappers cannot
@@ -86,7 +107,7 @@ launching Rpad; use matching Cargo/Rust/compiler-source versions.
 ## Disk policy
 
 The default budget is **2 GiB**, with **14-day** expiry. Both are editable in the
-Build cache panel. Cleanup runs at startup, when switching dependency
+Cache panel. Cleanup runs at startup, when switching dependency
 environments, after builds/runs, and on orderly exit.
 
 - Inactive environments expire by age and are evicted least-recently-used first
@@ -114,26 +135,42 @@ its build scripts, including during language analysis. Only use trusted code and
 crates. Cargo needs network access for uncached crates. stdin is closed for
 queries; interactive terminal programs are not supported.
 
-This MVP provides a persistent scratchpad, text/Debug results, crates, caching,
-completion, hover, and diagnostics. It does not yet include LINQPad's interactive
-object/table visualizer, debugger, SQL connections, or cross-session REPL state.
+This provides a persistent scratchpad, text/Debug and JSON table results, crates,
+caching, completion, hover, and diagnostics. It does not provide arbitrary Rust
+object inspection, a debugger, SQL connections, or cross-session REPL state.
 The desktop UI is designed for Windows, macOS, and Linux; automated native smoke
 coverage currently targets Windows.
+
+## Code organization
+
+- `crates/rpad-core`: Tauri-independent Rust library. Execution, Cargo
+  environments, cache, storage, process groups and rust-analyzer each have a
+  focused module; the core's tests run without desktop build dependencies.
+- `src-tauri`: desktop commands and application lifecycle, depending on the core.
+- `src/app.ts`: application coordination; `src/services`: typed native IPC.
+- `src/state`: document state and serialized autosaving.
+- `src/editor`: Monaco configuration, models and language-service mapping.
+- `src/results`: bounded output and JSON recognition.
+- `src/ui`: focused library, tool-panel, results and layout views.
+
+The root Cargo workspace shares one lockfile and `target` directory. The debug
+desktop executable is now `target\debug\rpad.exe`. Runtime caches and saved
+data retain their existing formats and locations.
 
 ## Checks
 
 ```powershell
 npm test
 npm run build
-cargo test --manifest-path .\src-tauri\Cargo.toml --lib --no-default-features
-cargo clippy --manifest-path .\src-tauri\Cargo.toml --all-targets -- -D warnings
+cargo test -p rpad-core
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 Real-toolchain integration tests (including crates.io downloads and
 rust-analyzer) are opt-in:
 
 ```powershell
-cargo test --manifest-path .\src-tauri\Cargo.toml --lib --no-default-features -- --include-ignored
+cargo test -p rpad-core -- --include-ignored
 ```
 
 Windows native smoke test, after building the debug executable:

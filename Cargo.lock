@@ -2505,14 +2505,22 @@ dependencies = [
 name = "rpad"
 version = "0.1.0"
 dependencies = [
+ "rpad-core",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
+name = "rpad-core"
+version = "0.1.0"
+dependencies = [
  "command-group",
  "dunce",
  "semver",
  "serde",
  "serde_json",
  "sha2",
- "tauri",
- "tauri-build",
  "tempfile",
  "toml 0.8.23",
  "url",

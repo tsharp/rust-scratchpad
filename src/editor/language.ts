@@ -1,9 +1,9 @@
 import type * as Monaco from "monaco-editor/editor/editor.api";
 import type {
-  CompletionItem, CompletionList, Diagnostic, Hover, MarkedString, Range,
+  Diagnostic, MarkedString, Range,
 } from "vscode-languageserver-types";
-import { invoke } from "@tauri-apps/api/core";
-import { prefixLines, type Pad } from "./types";
+import type { LanguageService } from "../services/backend";
+import { prefixLines, type Pad } from "../types";
 
 export function mapRange(range: Range, prefix: number, lineCount: number): Monaco.IRange | undefined {
   if (range.start.line < prefix || range.end.line >= prefix + lineCount) return undefined;
@@ -23,6 +23,7 @@ function markdown(value: string | MarkedString | { kind: string; value: string }
 
 export function installLanguage(
   monaco: typeof Monaco,
+  service: LanguageService,
   getPad: () => Pad,
   isAvailable: () => boolean,
   report: (error: unknown) => void,
@@ -54,10 +55,7 @@ export function installLanguage(
       const word = model.getWordUntilPosition(position);
       const fallback = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
       try {
-        const response = await invoke<CompletionItem[] | CompletionList | null>("language_request", {
-          pad, method: "textDocument/completion",
-          line: position.lineNumber - 1, character: position.column - 1,
-        });
+        const response = await service.complete(pad, position.lineNumber - 1, position.column - 1);
         const current = getPad();
         // Monaco filters in-flight results as the user keeps typing the same word.
         if (token.isCancellationRequested || model.isDisposed() || current.id !== pad.id
@@ -100,9 +98,7 @@ export function installLanguage(
       const pad = structuredClone(getPad());
       const version = model.getVersionId();
       try {
-        const hover = await invoke<Hover | null>("language_request", {
-          pad, method: "textDocument/hover", line: position.lineNumber - 1, character: position.column - 1,
-        });
+        const hover = await service.hover(pad, position.lineNumber - 1, position.column - 1);
         if (!hover || token.isCancellationRequested || model.isDisposed() || model.getVersionId() !== version || JSON.stringify(getPad()) !== JSON.stringify(pad)) return null;
         const contents = Array.isArray(hover.contents) ? hover.contents : [hover.contents];
         return {

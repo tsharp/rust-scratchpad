@@ -18,7 +18,7 @@ await new Promise((resolve, reject) => {
 const port = server.address().port;
 await new Promise((resolve) => server.close(resolve));
 
-const application = spawn(process.env.RPAD_TEST_BINARY ?? path.join(root, "src-tauri", "target", "debug", "rpad.exe"), [], {
+const application = spawn(process.env.RPAD_TEST_BINARY ?? path.join(root, "target", "debug", "rpad.exe"), [], {
   cwd: root,
   env: {
     ...process.env,
@@ -123,8 +123,18 @@ try {
   await click("#run");
   await until(async () => (await text("#run-status")).startsWith("Completed"), "expression execution");
   assert.match(await text("#output"), /2,\s+4,\s+6,\s+8,\s+10/);
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#data tbody tr")).map(row => row.lastElementChild.textContent)'), ["2", "4", "6", "8", "10"]);
+  assert.equal(await evaluate('document.querySelector("#data").hidden'), false);
+  await click("#output-tab");
+  assert.equal(await evaluate('document.querySelector("#output").hidden'), false);
+  await evaluate('document.querySelector("#results-splitter").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }))');
+  assert.equal(await evaluate('document.querySelector("#results-splitter").getAttribute("aria-valuenow")'), "55");
+  await click("#toggle-library");
+  assert.equal(await evaluate('document.querySelector("#app").classList.contains("library-hidden")'), true);
+  await click("#toggle-library");
   console.log("PASS expression execution through the actual UI");
 
+  await click("#toggle-crates");
   await fill("#crate-name", "serde_json");
   await fill("#crate-version", "1");
   await evaluate('document.querySelector("#crate-form").requestSubmit()');
@@ -140,6 +150,49 @@ try {
   await until(async () => (await text("#run-status")).startsWith("Completed"), "crate-backed query");
   assert.match(await text("#output"), /42/);
   console.log("PASS crate prebuild, persistence, and cached execution");
+
+  const structured = await invoke("load_library");
+  structured.pads[0].mode = "statements";
+  structured.pads[0].code = 'println!("{}", serde_json::json!([{"name":"<script>","details":{"values":[1,2]}},{"name":"second","details":null}]));';
+  await invoke("save_library", { library: structured });
+  await cdp("Page.reload");
+  await until(() => evaluate('Boolean(document.querySelector("#run") && !document.querySelector("#run").disabled)'), "structured results UI");
+  await evaluate('document.querySelector(".monaco-editor [role=textbox]").focus()');
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", modifiers: 2, windowsVirtualKeyCode: 13 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await until(async () => (await text("#run-status")).startsWith("Completed"), "Ctrl+Enter from the editor");
+  assert.equal(await evaluate('document.querySelector("#data").hidden'), false);
+  assert.equal(await evaluate('document.querySelectorAll("#data tbody tr").length'), 2);
+  assert.equal(await evaluate('document.querySelector("#data script")'), null);
+  assert.match(await text("#data"), /<script>/);
+  await click("#data summary");
+  assert.equal(await evaluate('document.querySelector("#data details").open'), true);
+  await click("#output-tab");
+  assert.match(await text("#output"), /"values":\[1,2\]/);
+  console.log("PASS editor run shortcut and expandable JSON tables with safe text rendering");
+
+  const bounded = await invoke("load_library");
+  bounded.pads[0].code = `let rows: Vec<_> = (0..205).map(|row| {
+    let mut object = serde_json::Map::new();
+    for column in 0..25 { object.insert(format!("column_{column:02}"), serde_json::json!(row * 25 + column)); }
+    serde_json::Value::Object(object)
+  }).collect();
+  println!("{}", serde_json::json!(rows));`;
+  await invoke("save_library", { library: bounded });
+  await cdp("Page.reload");
+  await until(() => evaluate('Boolean(document.querySelector("#run") && !document.querySelector("#run").disabled)'), "bounded results UI");
+  await click("#run");
+  await until(async () => (await text("#run-status")).startsWith("Completed"), "bounded result rendering");
+  assert.equal(await evaluate('document.querySelectorAll("#data tbody tr").length'), 200);
+  assert.equal(await evaluate('document.querySelectorAll("#data thead th").length'), 21);
+  assert.equal(await evaluate('document.querySelectorAll("#data .value-number").length'), 2000);
+  assert.match(await text("#output"), /"column_24"/);
+  await click("#new-pad");
+  assert.equal(await text("#run-status"), "");
+  await click("#query-tabs button");
+  assert.equal(await evaluate('document.querySelectorAll("#data tbody tr").length'), 200);
+  await until(async () => (await invoke("load_library")).pads.length === 2, "new query autosave");
+  console.log("PASS exact table limits and per-query result history");
 
   const looping = await invoke("load_library");
   looping.pads[0].mode = "program";
@@ -163,6 +216,7 @@ try {
   await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", modifiers: 2, windowsVirtualKeyCode: 35 });
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "End", code: "End", windowsVirtualKeyCode: 35 });
   await until(async () => {
+    await key("Escape", "Escape", 27);
     await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", modifiers: 2, windowsVirtualKeyCode: 32 });
     await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
     await delay(2000);
@@ -210,6 +264,7 @@ try {
   await until(async () => (await invoke("load_library")).pads[0].code === "serde_json::Value", "accepting added-crate completion with Tab");
   console.log("PASS automatic added-crate completion after typing ::");
 
+  await click("#toggle-cache");
   await click("#purge");
   await click("#confirm-purge");
   await until(async () => (await text("#analyzer-status")).includes("paused"), "cache purge");

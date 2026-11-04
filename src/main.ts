@@ -17,18 +17,16 @@ self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   <aside class="library">
-    <div class="brand"><div class="brand-mark">r<span>p</span></div><div>Rpad<small>A little room for Rust.</small></div></div>
     <div class="section-heading">YOUR SCRATCHPADS <button id="new-pad" class="icon-button" title="New scratchpad" aria-label="New scratchpad">+</button></div>
     <nav id="pads" aria-label="Saved scratchpads"></nav>
-    <div class="library-bottom"><span class="local-dot"></span> Local by design<p>Your code stays on this machine.<br>No account. No cloud runtime.</p></div>
   </aside>
   <main>
-    <header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong>Scratchpad</strong></div><span class="tag">RUST, WITHOUT THE CEREMONY</span></header>
+    <header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong>Scratchpad</strong></div></header>
     <section class="query-header">
-      <div class="title-row"><input id="pad-title" aria-label="Scratchpad title" maxlength="256" /><span id="save-status" class="subtle">Saved locally</span></div>
+      <div class="title-row"><input id="pad-title" aria-label="Scratchpad title" maxlength="256" /></div>
       <div class="toolbar"><div class="mode-group" role="group" aria-label="Query mode">
         <button data-mode="expression">Expression</button><button data-mode="statements">Statements</button><button data-mode="program">Program</button>
-      </div><div class="run-actions"><span class="shortcut">Ctrl + Enter</span><button id="stop" class="secondary" disabled>Stop</button><button id="run" class="primary"><span aria-hidden="true">▶</span> Run query</button></div></div>
+      </div><div class="run-actions"><span class="shortcut">Ctrl + Enter</span><button id="stop" class="secondary" disabled>Stop</button><button id="run" class="primary"><span aria-hidden="true">▶</span> Run</button></div></div>
     </section>
     <div id="notice" role="alert" hidden></div>
     <section class="workbench">
@@ -36,8 +34,8 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
         <div class="panel-label"><span><span class="rust-dot"></span> query.rs</span><span id="mode-help">The value of your expression is printed automatically.</span></div>
         <div id="editor" aria-label="Rust source editor"></div>
         <section class="results">
-          <div class="results-toolbar"><div><button id="output-tab" class="result-tab active">Results</button><button id="problems-tab" class="result-tab">Problems <span id="problem-count">0</span></button></div><div><span id="run-status">Ready when you are</span><button id="clear-output" class="text-button">Clear</button><button id="copy-output" class="text-button">Copy</button></div></div>
-          <div id="output" role="log" aria-live="polite"><div class="empty-output"><span>↳</span><strong>Small idea. Real Rust.</strong><p>Run a query to see its output here.</p></div></div>
+          <div class="results-toolbar"><div><button id="output-tab" class="result-tab active">Results</button><button id="problems-tab" class="result-tab">Problems <span id="problem-count">0</span></button></div><div><span id="run-status" /></span><button id="clear-output" class="text-button">Clear</button><button id="copy-output" class="text-button">Copy</button></div></div>
+          <div id="output" role="log" aria-live="polite"><div class="empty-output"><span>↳</span><p>Run to see its output here.</p></div></div>
           <div id="problems" hidden></div>
         </section>
       </div>
@@ -49,8 +47,6 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
             <label class="checkbox-label"><input id="default-features" type="checkbox" checked /> Default features</label>
             <button type="submit" class="secondary full-width" id="add-crate">+ Add & prebuild</button>
           </form>
-          <button id="prebuild" class="text-button full-width">Prebuild dependencies</button>
-          <p class="fine-print">Downloaded once. Compiled locally. Reused across pads with the same dependencies.</p>
         </section>
         <section class="inspector-section cache-section"><div class="section-heading">BUILD CACHE <span class="local-dot"></span></div>
           <div class="cache-total"><strong id="cache-size">—</strong><span id="cache-limit">of 2 GiB</span></div><div class="meter"><div id="cache-meter"></div></div>
@@ -60,7 +56,6 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
           <div class="cache-actions"><button id="clean" class="secondary">Clean unused</button><button id="purge" class="text-button">Clear all</button></div>
           <p id="cache-warning" class="fine-print">Least-recently-used builds are evicted automatically. Your saved pads are never removed.</p>
         </section>
-        <div class="trust-note">Runs with your user permissions.<br>Only run code and crates you trust.</div>
       </aside>
     </section>
     <footer><span id="analyzer-status"><span class="local-dot"></span> Starting rust-analyzer</span><span id="cursor-position">Ln 1, Col 1</span><span>UTF-8</span><span>Rust 2021</span></footer>
@@ -83,6 +78,7 @@ let changingModel = false;
 let activeRunId = "";
 let analysisPending = false;
 let analyzerPaused = false;
+let hasUnsavedChanges = false;
 let diagnostics: Diagnostic[] = [];
 let saveTimer: ReturnType<typeof setTimeout>;
 let analysisTimer: ReturnType<typeof setTimeout>;
@@ -242,7 +238,7 @@ function renderDependencies(): void {
 
 function scheduleSave(): void {
   if (loading || !desktop) return;
-  element("save-status").textContent = "Unsaved changes";
+  hasUnsavedChanges = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { void save(); }, 500);
 }
@@ -255,10 +251,10 @@ async function save(): Promise<boolean> {
   saveChain = saveChain.then(async () => {
     try {
       await invoke("save_library", { library: snapshot });
-      if (JSON.stringify(snapshot) === JSON.stringify(library)) element("save-status").textContent = "Saved locally";
+      if (JSON.stringify(snapshot) === JSON.stringify(library)) hasUnsavedChanges = false;
     } catch (error) {
       succeeded = false;
-      element("save-status").textContent = "Save failed";
+      hasUnsavedChanges = true;
       showError(error);
     }
   });
@@ -335,7 +331,7 @@ function setBusy(value: boolean): void {
   busy = value;
   const blocked = value || maintenance || loading;
   editor.updateOptions({ readOnly: blocked });
-  for (const id of ["run", "prebuild", "add-crate", "new-pad", "clean", "purge", "save-policy", "pad-title"]) {
+  for (const id of ["run", "add-crate", "new-pad", "clean", "purge", "save-policy", "pad-title"]) {
     const control = element<HTMLButtonElement | HTMLInputElement>(id);
     control.disabled = blocked || !desktop;
   }
@@ -437,7 +433,6 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-mode]")
   };
 }
 element("run").onclick = () => { void run(); };
-element("prebuild").onclick = () => { void run(true); };
 element("stop").onclick = () => {
   void invoke("stop_run").catch(showError);
 };
@@ -490,7 +485,7 @@ window.addEventListener("keydown", (event) => {
   }
 });
 window.addEventListener("beforeunload", (event) => {
-  if (desktop && element("save-status").textContent !== "Saved locally") {
+  if (desktop && hasUnsavedChanges) {
     event.preventDefault();
   }
 });
@@ -527,7 +522,6 @@ async function start(): Promise<void> {
       });
     } else {
       showError("Browser preview only. Run `npm run tauri dev` for Rust execution, crate management, saved pads, and rust-analyzer.");
-      element("save-status").textContent = "Preview · not saved";
       element("analyzer-status").textContent = "Desktop backend required";
     }
     currentId = library.pads[0].id;
@@ -544,7 +538,6 @@ async function start(): Promise<void> {
     }
   } catch (error) {
     showError(error);
-    element("save-status").textContent = "Library unavailable";
     editor.updateOptions({ readOnly: true });
     for (const button of document.querySelectorAll<HTMLButtonElement>("button")) button.disabled = true;
   }

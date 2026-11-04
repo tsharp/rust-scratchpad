@@ -50,18 +50,21 @@ export function installLanguage(
     async provideCompletionItems(model, position, _context, token) {
       if (!isAvailable()) return { suggestions: [] };
       const pad = structuredClone(getPad());
-      const version = model.getVersionId();
+      const lineCount = model.getLineCount();
+      const word = model.getWordUntilPosition(position);
+      const fallback = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
       try {
         const response = await invoke<CompletionItem[] | CompletionList | null>("language_request", {
           pad, method: "textDocument/completion",
           line: position.lineNumber - 1, character: position.column - 1,
         });
-        if (token.isCancellationRequested || model.isDisposed() || model.getVersionId() !== version || JSON.stringify(getPad()) !== JSON.stringify(pad)) {
+        const current = getPad();
+        // Monaco filters in-flight results as the user keeps typing the same word.
+        if (token.isCancellationRequested || model.isDisposed() || current.id !== pad.id
+          || current.mode !== pad.mode || JSON.stringify(current.dependencies) !== JSON.stringify(pad.dependencies)) {
           return { suggestions: [] };
         }
         const items = Array.isArray(response) ? response : response?.items ?? [];
-        const word = model.getWordUntilPosition(position);
-        const fallback = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
         return {
           incomplete: !Array.isArray(response) && (response?.isIncomplete ?? false),
           suggestions: items.map((item): Monaco.languages.CompletionItem => {
@@ -74,12 +77,12 @@ export function installLanguage(
               documentation: item.documentation ? { value: markdown(item.documentation), isTrusted: false, supportHtml: false } : undefined,
               insertText: edit?.newText ?? item.insertText ?? item.label,
               insertTextRules: item.insertTextFormat === 2 ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
-              range: editRange ? mapRange(editRange, prefixLines(pad.mode), model.getLineCount()) ?? fallback : fallback,
+              range: editRange ? mapRange(editRange, prefixLines(pad.mode), lineCount) ?? fallback : fallback,
               sortText: item.sortText,
               filterText: item.filterText,
               preselect: item.preselect,
               additionalTextEdits: item.additionalTextEdits?.flatMap((edit) => {
-                const range = mapRange(edit.range, prefixLines(pad.mode), model.getLineCount());
+                const range = mapRange(edit.range, prefixLines(pad.mode), lineCount);
                 return range ? [{ range, text: edit.newText }] : [];
               }),
             };

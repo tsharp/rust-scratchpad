@@ -143,6 +143,9 @@ npm run tauri build -- --debug --no-bundle
 npm run test:desktop
 ```
 
+Set `RPAD_TEST_BINARY` to another debug executable's path to test an updated build
+without closing a running copy that Windows has locked.
+
 It uses an isolated temporary library/cache and a loopback-only WebView2 debug
 port, then shuts down the app and removes its temporary files. `RPAD_TEST_ROOT`
 is honored only by debug builds for this isolation.

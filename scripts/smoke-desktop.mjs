@@ -51,7 +51,7 @@ async function until(action, description, timeout = 60000) {
     await delay(250);
   }
   const ui = socket?.readyState === WebSocket.OPEN
-    ? await evaluate('({ title: document.querySelector("#pad-title")?.value, save: document.querySelector("#save-status")?.textContent, notice: document.querySelector("#notice")?.textContent, status: document.querySelector("#run-status")?.textContent, analyzer: document.querySelector("#analyzer-status")?.textContent, output: document.querySelector("#output")?.textContent?.slice(-5000), suggestions: document.querySelector(".suggest-widget")?.textContent, focus: document.activeElement?.outerHTML?.slice(0, 1000) })')
+    ? await evaluate('({ title: document.querySelector("#pad-title")?.value, save: document.querySelector("#save-status")?.textContent, notice: document.querySelector("#notice")?.textContent, status: document.querySelector("#run-status")?.textContent, analyzer: document.querySelector("#analyzer-status")?.textContent, output: document.querySelector("#output")?.textContent?.slice(-5000), code: document.querySelector("#editor .view-lines")?.innerText, suggestions: document.querySelector(".suggest-widget")?.innerText?.slice(0, 2000), suggestionClass: document.querySelector(".suggest-widget")?.className, focus: document.activeElement?.outerHTML?.slice(0, 1000) })')
     : undefined;
   throw new Error(`Timed out: ${description}\nUI: ${JSON.stringify(ui)}\n${nativeLog}`);
 }
@@ -195,15 +195,17 @@ try {
   await until(async () => (await invoke("load_library")).pads[0].code === 'String::from("hello").len()', "accepting method completion with Tab");
   console.log("PASS automatic method completion and Tab acceptance without Ctrl+Space");
 
-  await replaceCode("Stri");
+  await replaceCode("Str");
+  await cdp("Input.insertText", { text: "i" });
   await until(() => suggestionsContain("String"), "automatic identifier suggestions");
   console.log("PASS automatic identifier completion");
 
   await replaceCode("serde_json:");
   await cdp("Input.insertText", { text: ":" });
   await until(() => evaluate('Boolean(document.querySelector(".suggest-widget.visible .monaco-list-row"))'), "automatic crate suggestions after typing ::");
-  await cdp("Input.insertText", { text: "Val" });
+  for (const character of "Val") await cdp("Input.insertText", { text: character });
   await until(() => suggestionsContain("Value"), "automatic completion from an added crate");
+  await until(() => evaluate('Boolean(document.querySelector(".suggest-widget.visible .monaco-list-row.focused")?.textContent.startsWith("Value"))'), "filtered Value suggestion");
   await key("Tab", "Tab", 9);
   await until(async () => (await invoke("load_library")).pads[0].code === "serde_json::Value", "accepting added-crate completion with Tab");
   console.log("PASS automatic added-crate completion after typing ::");
